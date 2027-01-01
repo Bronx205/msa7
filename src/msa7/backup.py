@@ -9,11 +9,11 @@ from pathlib import Path
 
 from msa7.adb import AdbError, DeviceLost, Phone
 from msa7.guard import GROUP_SIZE, check_deletable, delete_files
+from msa7.listing import existing
 from msa7.space import ensure_space
 from msa7.whatsapp import MediaFile
 
 Progress = Callable[[int, Path], object]
-EXISTS_SCRIPT = 'for f; do if [ -e "$f" ]; then echo y; else echo n; fi; done'
 
 
 @dataclass(frozen=True)
@@ -68,11 +68,13 @@ def _phone_checksums(phone: Phone, paths: Sequence[str]) -> dict[str, str]:
 
 def _gone(phone: Phone, files: Sequence[MediaFile]) -> tuple[MediaFile, ...]:
     """After a failed delete, the files the phone says no longer exist."""
-    paths = [file.path for file in files]
-    answers = phone.shell("sh", "-c", EXISTS_SCRIPT, "sh", *paths, check=False).split()
-    if len(answers) != len(files):
+    try:
+        left = frozenset(existing(phone, [file.path for file in files]))
+    except DeviceLost:
+        raise
+    except AdbError:
         return ()
-    return tuple(file for file, answer in zip(files, answers, strict=True) if answer == "n")
+    return tuple(file for file in files if file.path not in left)
 
 
 def _process(phone: Phone, group: Sequence[MediaFile], folder: Path) -> tuple[MediaFile, ...]:

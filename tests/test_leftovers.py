@@ -20,6 +20,8 @@ class Phone:
 
     def shell(self, *args: str, check: bool = True) -> str:
         self.calls.append(args)
+        if args[0] == "sh":
+            return "y\n" * len(args[4:])
         if args[0] == "find":
             return "".join(out for root, out in self.found.items() if root in args)
         if args[:3] == ("pm", "list", "packages"):

@@ -33,9 +33,11 @@ class Phone:
             return f"header\n/dev/x 1 1 {self.free_kb.pop(0)} 1% /data\n"
         if args[0] == "readlink":
             return "".join(f"{p}\n" for p in args[2:])
-        if "stat" in args and "/sdcard/Download" in args:
+        if args[0] == "sh":
+            return "y\n" * len(args[4:])
+        if "-printf" in args and "/sdcard/Download" in args:
             return "2000000|1|/sdcard/Download/old.apk\n3000000|1|/sdcard/Download/b.apk\n"
-        if "stat" in args:
+        if "-printf" in args:
             return f"1500000|1|{PHOTO}\n"
         if line.startswith("pm list"):
             return "package:com.big\n"
@@ -128,7 +130,9 @@ def test_leftovers_show_names_safely_then_delete(
     phone = Phone()
     original = phone.shell
     monkeypatch.setattr(
-        phone, "shell", lambda *a, check=True: clean if "stat" in a else original(*a, check=check)
+        phone,
+        "shell",
+        lambda *a, check=True: clean if "-printf" in a else original(*a, check=check),
     )
     run("leftovers", answers=("yes",), phone=phone)
     out = capsys.readouterr().out

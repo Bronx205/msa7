@@ -21,6 +21,8 @@ class Phone:
         self.short: set[str] = set()
 
     def shell(self, *args: str, check: bool = True) -> str:
+        if args[0] == "sh":
+            return "y\n" * len(args[4:])
         return "x\n" * self.newlines if "echo" in args else self.listing
 
     def pull(self, remote: str, local: Path) -> None:
