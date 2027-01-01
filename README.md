@@ -53,4 +53,4 @@ unfinished downloads are not backed up.
 
 ## Development
 
-`uv run ruff check . && uv run mypy src && uv run pytest --cov=msa7`
+`uv run ruff check . && uv run mypy src`
