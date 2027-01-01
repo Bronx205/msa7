@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Msa7: choose what goes</title>
+<style>
+:root { color-scheme: dark; --bg:#101412; --panel:#1a201d; --line:#2d3631; --text:#edf2ee;
+  --soft:#a3b0a8; --go:#7fe0a8; --go-ink:#08210f; }
+* { box-sizing:border-box; }
+body { margin:0; padding:32px clamp(16px,4vw,56px) 120px; background:var(--bg); color:var(--text);
+  font:16px/1.5 -apple-system,system-ui,sans-serif; }
+h1 { margin:0 0 4px; font-size:28px; line-height:1.2; }
+h2 { margin:0; font-size:19px; }
+p { margin:0; color:var(--soft); max-width:65ch; }
+section { margin-top:40px; }
+.head { display:flex; flex-wrap:wrap; gap:8px 16px; align-items:center; justify-content:space-between;
+  margin-bottom:16px; }
+.grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:12px; }
+.tile { position:relative; background:var(--panel); border:2px solid var(--line); border-radius:10px;
+  overflow:hidden; content-visibility:auto; contain-intrinsic-size:150px 215px; }
+.tile:has(input:checked) { border-color:var(--go); }
+.tile label { display:block; cursor:pointer; }
+.tile img, .blank { display:block; width:100%; aspect-ratio:1; object-fit:cover; background:#0a0d0b; }
+.blank { display:grid; place-items:center; color:var(--soft); font-size:14px; }
+.tile input { position:absolute; top:8px; left:8px; width:22px; height:22px; margin:0;
+  accent-color:var(--go); }
+.meta { display:block; padding:8px 10px 10px; font-size:13px; color:var(--soft); }
+.meta b { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  color:var(--text); font-weight:500; }
+button { font:inherit; color:var(--text); background:var(--panel); border:1px solid var(--line);
+  border-radius:8px; padding:8px 14px; cursor:pointer; }
+button:hover { border-color:var(--soft); }
+button:disabled { opacity:.5; cursor:default; }
+:focus-visible { outline:3px solid var(--go); outline-offset:2px; }
+.zoom { position:absolute; top:6px; right:6px; padding:2px 8px; font-size:13px; }
+.go { background:var(--go); color:var(--go-ink); border-color:var(--go); font-weight:600; }
+footer { position:fixed; inset:auto 0 0; display:flex; flex-wrap:wrap; gap:12px; align-items:center;
+  padding:14px clamp(16px,4vw,56px); background:var(--panel); border-top:1px solid var(--line); }
+#total { margin-right:auto; font-weight:600; font-variant-numeric:tabular-nums; }
+dialog { border:0; padding:0; background:none; max-width:94vw; max-height:94vh; }
+dialog img { display:block; max-width:90vw; max-height:90vh; min-width:min(480px,90vw); object-fit:contain; }
+dialog::backdrop { background:rgba(0,0,0,.85); }
+</style>
+</head>
+<body>
+<main id="main">
+  <h1>Choose what goes</h1>
+  <p id="intro"></p>
+</main>
+<footer id="bar">
+  <span id="total" role="status"></span>
+  <button id="cancel">Keep everything</button>
+  <button id="go" class="go">Use this selection</button>
+</footer>
+<dialog id="viewer" aria-label="Larger preview"><img id="big" alt=""></dialog>
+<script id="data" type="application/json">__DATA__</script>
+<script>
+"use strict";
+const { items, kept } = JSON.parse(document.getElementById("data").textContent);
+const query = location.search;
+const main = document.getElementById("main");
+const viewer = document.getElementById("viewer");
+const SECTIONS = [
+  ["suggested", "Suggested", "Greeting pictures with no people in them. Already ticked."],
+  ["unclear", "Unclear pictures", "No people spotted, or the picture could not be checked. These could matter: receipts, tickets, places."],
+  ["video", "Videos", "Never ticked for you. The people label comes from three frames, so check first."],
+];
+const make = (tag, props = {}, ...children) => {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children);
+  return node;
+};
+const size = (bytes) => bytes >= 1e9 ? (bytes / 1e9).toFixed(1) + " GB"
+  : bytes >= 1e6 ? (bytes / 1e6).toFixed(1) + " MB" : Math.ceil(bytes / 1e3) + " KB";
+const note = (item) => item.people === null ? " · not checked"
+  : item.section !== "video" ? "" : item.people ? " · people" : " · no people seen";
+
+function enlarge(item) {
+  const big = document.getElementById("big");
+  big.src = `/thumb/${item.id}${query}`;
+  big.alt = item.name;
+  viewer.showModal();
+}
+function tile(item) {
+  const box = make("input", { type: "checkbox", checked: item.ticked });
+  box.dataset.id = item.id;
+  const picture = item.thumb
+    ? make("img", { loading: "lazy", alt: "", src: `/thumb/${item.id}${query}` })
+    : make("span", { className: "blank", textContent: "No preview" });
+  const meta = make("span", { className: "meta" },
+    make("b", { textContent: item.name, title: item.name }), size(item.bytes) + note(item));
+  const node = make("div", { className: "tile" }, make("label", {}, box, picture, meta));
+  if (item.thumb) {
+    const zoom = make("button", { className: "zoom", textContent: "View", onclick: () => enlarge(item) });
+    zoom.setAttribute("aria-label", `View ${item.name}`);
+    node.append(zoom);
+  }
+  return node;
+}
+function section([key, title, help]) {
+  const own = items.filter((item) => item.section === key);
+  if (!own.length) return;
+  const grid = make("div", { className: "grid" }, ...own.map(tile));
+  const setAll = (on) => {
+    grid.querySelectorAll("input").forEach((box) => { box.checked = on; });
+    update();
+  };
+  const sum = own.reduce((total, item) => total + item.bytes, 0);
+  main.append(make("section", {},
+    make("div", { className: "head" },
+      make("div", {}, make("h2", { textContent: `${title} (${own.length}, ${size(sum)})` }),
+        make("p", { textContent: help })),
+      make("div", {}, make("button", { textContent: "Tick all", onclick: () => setAll(true) }), " ",
+        make("button", { textContent: "Untick all", onclick: () => setAll(false) }))),
+    grid));
+}
+const chosen = () => [...document.querySelectorAll(".tile input:checked")].map((box) => +box.dataset.id);
+const sizes = new Map(items.map((item) => [item.id, item.bytes]));
+function update() {
+  const ids = chosen();
+  const sum = ids.reduce((total, id) => total + sizes.get(id), 0);
+  document.getElementById("total").textContent = `${ids.length} selected, ${size(sum)}`;
+  document.getElementById("go").disabled = ids.length === 0;
+}
+async function send(path, ids, message) {
+  const bar = document.getElementById("bar");
+  try {
+    const reply = await fetch(path + query, { method: "POST", body: JSON.stringify(ids) });
+    if (!reply.ok) throw new Error(String(reply.status));
+    main.replaceChildren(make("h1", { textContent: message[0] }), make("p", { textContent: message[1] }));
+    bar.remove();
+  } catch {
+    document.getElementById("total").textContent =
+      "msa7 is not answering. Check the terminal and run it again.";
+  }
+}
+document.getElementById("intro").textContent =
+  `${kept} pictures with people were kept and are not shown. Nothing is deleted until you confirm in the terminal.`;
+SECTIONS.forEach(section);
+update();
+main.addEventListener("change", update);
+viewer.addEventListener("click", () => viewer.close());
+document.getElementById("go").onclick = () =>
+  send("/select", chosen(), ["Selection sent", "Go back to the terminal to confirm."]);
+document.getElementById("cancel").onclick = () =>
+  send("/cancel", [], ["Nothing was deleted", "You can close this page."]);
+</script>
+</body>
+</html>
