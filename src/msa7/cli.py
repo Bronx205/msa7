@@ -287,7 +287,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     commands = {
         "menu": menu,
         "scan": scan,
-        "caches": clean_caches,
+        "cache": clean_caches,
         "leftovers": clean_leftovers,
         "whatsapp": clean_whatsapp,
     }

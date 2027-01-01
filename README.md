@@ -17,10 +17,10 @@ caches, leftover files, and WhatsApp clutter such as "Good morning" pictures.
 Run these from this folder:
 
 | Command | What it does |
-|---|---|
+| --- | --- |
 | `uv run msa7 scan` | Shows what could be freed. Deletes nothing. |
 | `uv run msa7` | Opens a menu with every task, including Deep clean |
-| `uv run msa7 caches` | Clears all app caches, or selected ones if the phone supports it |
+| `uv run msa7 cache` | Clears all app caches, or selected ones if the phone supports it |
 | `uv run msa7 leftovers` | Installers over 30 days old, thumbnails, downloads unfinished for 7 days |
 | `uv run msa7 whatsapp` | Checks pictures and videos, then opens a review page |
 
