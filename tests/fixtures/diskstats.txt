@@ -1,0 +1,7 @@
+Latency: 1ms [512B Data Write]
+Data-Free: 100000000K / 230000000K total = 43% free
+App Size: 9000
+Package Names: ["com.small","com.big","com.none"]
+App Sizes: [1,2,3]
+App Data Sizes: [4,5,6]
+Cache Sizes: [100,9000,0]
