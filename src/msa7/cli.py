@@ -12,8 +12,9 @@ from msa7.adb import AdbError, DeviceLost, Phone, connect
 from msa7.backup import Outcome, backup_and_delete
 from msa7.caches import AppCache, clear_one, free_bytes, scan_caches, supports_cache_only, trim_all
 from msa7.guard import delete_files
-from msa7.leftovers import Kind, LeftoverScan, scan_leftovers
+from msa7.leftovers import Kind, Leftover, LeftoverScan, scan_leftovers
 from msa7.progress import working
+from msa7.prompts import Option, agree, choose, tick
 from msa7.review import run_review
 from msa7.whatsapp import MediaFile, Reviewed, list_media, review_media
 
@@ -43,8 +44,8 @@ def printable(text: str) -> str:
     return "".join(char if char.isprintable() else "?" for char in text)
 
 
-def confirmed(question: str) -> bool:
-    return input(f"{question} Type yes to continue: ").strip().lower() == "yes"
+def has_keyboard() -> bool:
+    return sys.stdin.isatty() and sys.stdout.isatty()
 
 
 def report_freed(before: int, after: int) -> None:
@@ -122,18 +123,33 @@ def scan(phone: Phone) -> None:
     _try(lambda: show_whatsapp(*_find_media(phone)))
 
 
-def _pick_caches(answer: str, caches: Sequence[AppCache]) -> tuple[AppCache, ...]:
-    words = answer.split()
-    valid = all(w.isascii() and w.isdigit() and 1 <= int(w) <= len(caches) for w in words)
-    return tuple(caches[number - 1] for number in sorted({int(w) for w in words})) if valid else ()
-
-
 def _clear_selected(phone: Phone, chosen: Sequence[AppCache]) -> None:
     before = free_bytes(phone)
     for cache in chosen:
         with working(f"Clearing {printable(cache.package)}"):
             clear_one(phone, cache.package)
     report_freed(before, free_bytes(phone))
+
+
+def _clear_all(phone: Phone) -> None:
+    before = free_bytes(phone)
+    print("Android clears these itself. It can take several minutes.")
+    with working(
+        "Clearing app caches",
+        lambda: f"{size(max(free_bytes(phone) - before, 0))} freed so far",
+    ):
+        trim_all(phone)
+    report_freed(before, free_bytes(phone))
+
+
+def _choose_caches(phone: Phone, caches: Sequence[AppCache]) -> None:
+    rows = [Option(f"{size(c.bytes):>9}  {printable(c.package)}", c) for c in caches]
+    chosen = tick("Which apps?", rows)
+    total = size(sum(cache.bytes for cache in chosen))
+    if chosen and agree(f"Clear {plural(len(chosen), 'cache')}, about {total}?"):
+        _clear_selected(phone, chosen)
+    else:
+        print("Nothing was cleared.")
 
 
 def clean_caches(phone: Phone) -> None:
@@ -147,25 +163,30 @@ def clean_caches(phone: Phone) -> None:
         raise
     except AdbError as error:
         print(f"\n{error} All caches can still be cleared together.")
-    selective = bool(caches) and supports_cache_only(phone)
-    extra = ", or numbers such as 1 3 to clear only those" if selective else ""
-    answer = input(f"\nType yes to clear all app caches{extra}: ").strip().lower()
-    if answer == "yes":
-        before = free_bytes(phone)
-        print("Android clears these itself. It can take several minutes.")
-        with working(
-            "Clearing app caches",
-            lambda: f"{size(max(free_bytes(phone) - before, 0))} freed so far",
-        ):
-            trim_all(phone)
-        report_freed(before, free_bytes(phone))
-        return
-    chosen = _pick_caches(answer, caches[:SHOWN_ROWS]) if selective else ()
-    total = size(sum(cache.bytes for cache in chosen))
-    if chosen and confirmed(f"Clear {plural(len(chosen), 'cache')}, about {total}?"):
-        _clear_selected(phone, chosen)
-        return
-    print("Nothing was cleared.")
+    some = [Option("Choose apps", "some")] if caches and supports_cache_only(phone) else []
+    print()
+    answer = choose("App caches", [Option("Clear all", "all"), *some, Option("Back", "back")])
+    if answer == "some":
+        _choose_caches(phone, caches)
+    elif answer == "all" and agree("Clear the cache of every app?"):
+        _clear_all(phone)
+    else:
+        print("Nothing was cleared.")
+
+
+def _pick_leftovers(items: Sequence[Leftover], name: str) -> tuple[Leftover, ...]:
+    """Thumbnails go together; anything else is ticked by name."""
+    if items[0].kind == "thumbnail":
+        return tuple(items)
+    rows = [
+        Option(
+            f"{size(item.bytes):>9}  {date.fromtimestamp(item.mtime)}  "
+            f"{printable(PurePosixPath(item.path).name)}",
+            item,
+        )
+        for item in items
+    ]
+    return tick(f"Which {name}s?", rows)
 
 
 def clean_leftovers(phone: Phone) -> None:
@@ -176,14 +197,12 @@ def clean_leftovers(phone: Phone) -> None:
         if not items:
             continue
         print()
-        if kind != "thumbnail":
-            for item in items:
-                name_shown = printable(PurePosixPath(item.path).name)
-                print(f"  {size(item.bytes):>9}  {date.fromtimestamp(item.mtime)}  {name_shown}")
-        total = size(sum(item.bytes for item in items))
-        if confirmed(f"Delete {plural(len(items), name)}, {total}? They are not backed up."):
-            delete_files(phone, [item.path for item in items])
-            print(f"Deleted {plural(len(items), name)}, {total}.")
+        chosen = _pick_leftovers(items, name)
+        summary = f"{plural(len(chosen), name)}, {size(sum(item.bytes for item in chosen))}"
+        if chosen and agree(f"Delete {summary}? They are not backed up."):
+            with working(f"Deleting {plural(len(chosen), name)}"):
+                delete_files(phone, [item.path for item in chosen])
+            print(f"Deleted {summary}.")
         else:
             print("Kept.")
 
@@ -224,7 +243,7 @@ def clean_whatsapp(phone: Phone) -> None:
         chosen = run_review(reviewed, open_review)
     total = size(sum(file.bytes for file in chosen))
     question = f"Back up to this Mac, then delete {plural(len(chosen), 'file')}, {total}?"
-    if chosen and confirmed(question):
+    if chosen and agree(question):
         _report(backup_and_delete(phone, chosen, BACKUP_ROOT, _show_backup(len(chosen))))
     else:
         print("Nothing was deleted.")
@@ -236,14 +255,32 @@ def deep_clean(phone: Phone) -> None:
     _try(lambda: clean_whatsapp(phone))
 
 
+def _run_task(task: Callable[[Phone], None], phone: Phone) -> None:
+    """Run a menu task; a failure or Ctrl-C leads back to the menu."""
+    try:
+        task(phone)
+    except (AdbError, OSError, ValueError) as error:
+        print(f"\n{printable(str(error))}")
+    except KeyboardInterrupt:
+        print("\nStopped.")
+
+
 def menu(phone: Phone) -> None:
-    scan(phone)
-    print("\n1. Deep clean (everything, asking at each step)")
-    print("2. App caches\n3. Leftovers\n4. WhatsApp\n5. Quit")
-    actions = {"1": deep_clean, "2": clean_caches, "3": clean_leftovers, "4": clean_whatsapp}
-    action = actions.get(input("Choose 1 to 5: ").strip())
-    if action is not None:
-        action(phone)
+    """Offer tasks until the user quits."""
+    tasks: list[Option[Callable[[Phone], None] | None]] = [
+        Option("Scan (deletes nothing)", scan),
+        Option("Deep clean (everything, asking at each step)", deep_clean),
+        Option("App caches", clean_caches),
+        Option("Leftovers", clean_leftovers),
+        Option("WhatsApp pictures and videos", clean_whatsapp),
+        Option("Quit", None),
+    ]
+    while True:
+        print()
+        task = choose("What would you like to do?", tasks)
+        if task is None:
+            return
+        _run_task(task, phone)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -258,6 +295,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("command", nargs="?", choices=commands, default="menu")
     parser.add_argument("--serial", help="which phone to use when several are connected")
     options = parser.parse_args(argv)
+    if options.command != "scan" and not has_keyboard():
+        print("msa7 menus need a terminal. Only 'msa7 scan' works without one.", file=sys.stderr)
+        return 1
     try:
         commands[options.command](connect(options.serial))
     except (AdbError, OSError, ValueError) as error:

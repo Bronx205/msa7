@@ -19,12 +19,15 @@ Run these from this folder:
 | Command | What it does |
 |---|---|
 | `uv run msa7 scan` | Shows what could be freed. Deletes nothing. |
-| `uv run msa7` | Scans, then offers a menu with Deep clean |
+| `uv run msa7` | Opens a menu with every task, including Deep clean |
 | `uv run msa7 caches` | Clears all app caches, or selected ones if the phone supports it |
 | `uv run msa7 leftovers` | Installers over 30 days old, thumbnails, downloads unfinished for 7 days |
 | `uv run msa7 whatsapp` | Checks pictures and videos, then opens a review page |
 
-Nothing is deleted until you type `yes`.
+Move with the arrow keys and press Enter to choose. In lists, Space ticks an item and
+typing searches. Ctrl-C stops a task and returns to the menu.
+
+Nothing is deleted until you choose Yes. No is always selected first.
 
 ## How WhatsApp pictures are sorted
 
