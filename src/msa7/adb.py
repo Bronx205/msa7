@@ -89,12 +89,17 @@ class Adb:
     def _call(self, args: Sequence[str], check: bool) -> str:
         done = self.run(["adb", "-s", self.serial, *args])
         if done.code != 0:
-            if _is_lost(done.stderr):
+            if _is_lost(done.stderr) or (not done.stderr.strip() and not self._is_present()):
                 raise DeviceLost("The phone disconnected. Reconnect it and run msa7 again.")
             if check:
-                detail = (done.stderr or done.stdout).strip()
+                detail = (done.stderr or done.stdout).strip() or " ".join(args)
                 raise AdbError(f"Phone command failed: {detail}")
         return done.stdout
+
+    def _is_present(self) -> bool:
+        """adb can fail without a word when the cable is pulled, so ask."""
+        state = self.run(["adb", "-s", self.serial, "get-state"])
+        return state.code == 0 and state.stdout.strip() == "device"
 
 
 def _list_devices(run: Runner) -> dict[str, str]:

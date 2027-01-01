@@ -5,13 +5,13 @@ import unicodedata
 from dataclasses import dataclass
 from enum import Enum
 
-MAX_GREETING_WORDS = 40
-MAX_PAGE_WORDS = 12
-MAX_DIGITS = 4
+# Words left once greetings and usual card wording are taken out. More than this
+# and the picture is probably a message, receipt or ticket that says hello.
+MAX_UNKNOWN_WORDS = 1
 DOCUMENT_LABELS = frozenset(
     "checkbook credit_card diagram chart map money newspaper passport receipt ticket".split()
 )
-# Apple Vision also gives these to plain greeting cards, so they only limit length.
+# Apple Vision also gives these to plain greeting cards, so they only rule out unknown words.
 PAGE_LABELS = frozenset({"document", "printed_page", "screenshot"})
 GREETINGS = (
     "good morning",
@@ -41,6 +41,16 @@ GREETINGS = (
     "يوم سعيد",
     "نهارك سعيد",
 )
+CARD_WORDS = (
+    "a all and beautiful blessed blessings dear everyone family for friend friends great happy "
+    "have joy love lovely morning my nice of peace smile smiles sweet the to very wish wishing "
+    "with wonderful you your "
+    "a amour amies amis ami amie avec belle beau bonne bon de des douce et excellente famille "
+    "joie la le les mes mon ma merveilleuse paix pour sourire souhaite te toi tous toutes tout "
+    "un une vous je "
+    "و يا الله الخير بالخير والخير النور والنور الورد والورد البركة والبركة بالبركة السعادة "
+    "والسعادة للجميع الجميع احبابي احبتي اصدقائي صديقي عائلتي جميل جميلة سعيد سعيدة حب محبة"
+)
 _ARABIC_FORMS = str.maketrans({"ٱ": "ا", "ى": "ي", "ة": "ه", "ـ": None})
 
 
@@ -66,7 +76,18 @@ def _normalise(text: str) -> str:
     return " ".join(re.findall(r"\w+", bare.casefold().translate(_ARABIC_FORMS)))
 
 
-_PHRASES = tuple(_normalise(phrase) for phrase in GREETINGS)
+_PHRASES = tuple(sorted((_normalise(phrase) for phrase in GREETINGS), key=len, reverse=True))
+_CARD_WORDS = frozenset(_normalise(CARD_WORDS).split())
+
+
+def _is_greeting_card(text: str, allowed_unknown: int) -> bool:
+    """True if the text is a greeting and next to nothing else."""
+    rest = f" {text} "
+    for phrase in _PHRASES:
+        rest = rest.replace(f" {phrase} ", "  ")
+    has_greeting = rest != f" {text} "
+    unknown = [word for word in rest.split() if word not in _CARD_WORDS]
+    return has_greeting and len(unknown) <= allowed_unknown
 
 
 def classify(facts: ImageFacts | None) -> Verdict:
@@ -77,8 +98,7 @@ def classify(facts: ImageFacts | None) -> Verdict:
     text = _normalise(facts.text)
     if facts.has_barcode or facts.labels & DOCUMENT_LABELS:
         return Verdict.UNCLEAR
-    word_limit = MAX_PAGE_WORDS if facts.labels & PAGE_LABELS else MAX_GREETING_WORDS
-    if len(text.split()) > word_limit or sum(map(str.isdigit, text)) > MAX_DIGITS:
+    if any(char.isdigit() for char in text):
         return Verdict.UNCLEAR
-    has_greeting = any(f" {phrase} " in f" {text} " for phrase in _PHRASES)
-    return Verdict.SUGGEST if has_greeting else Verdict.UNCLEAR
+    allowed = 0 if facts.labels & PAGE_LABELS else MAX_UNKNOWN_WORDS
+    return Verdict.SUGGEST if _is_greeting_card(text, allowed) else Verdict.UNCLEAR

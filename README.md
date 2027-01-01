@@ -21,7 +21,7 @@ Run these from this folder:
 | `uv run msa7 scan` | Shows what could be freed. Deletes nothing. |
 | `uv run msa7` | Scans, then offers a menu with Deep clean |
 | `uv run msa7 caches` | Clears all app caches, or selected ones if the phone supports it |
-| `uv run msa7 leftovers` | Old installers, thumbnails, unfinished downloads |
+| `uv run msa7 leftovers` | Installers over 30 days old, thumbnails, downloads unfinished for 7 days |
 | `uv run msa7 whatsapp` | Checks pictures and videos, then opens a review page |
 
 Nothing is deleted until you type `yes`.
@@ -29,7 +29,7 @@ Nothing is deleted until you type `yes`.
 ## How WhatsApp pictures are sorted
 
 - **People found:** kept, and not offered for deletion.
-- **Greeting with no people:** offered and already ticked.
+- **Greeting and almost no other words, no people:** offered and already ticked.
 - **Everything else, and all videos:** offered, not ticked.
 
 Detection can make mistakes, so look through the page before you confirm.
@@ -45,6 +45,8 @@ unfinished downloads are not backed up.
 
 ## Limits
 
+- "Clear all" uses Android's own space-freeing command. It may also remove instant
+  apps and temporary install files.
 - System update files need root, so msa7 cannot remove them.
 - Folders of removed apps are listed but not deleted.
 - Some deleted WhatsApp media cannot be downloaded again from the chat.

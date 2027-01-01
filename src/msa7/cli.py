@@ -3,7 +3,9 @@
 import argparse
 import sys
 import tempfile
+import webbrowser
 from collections.abc import Callable, Sequence
+from datetime import date
 from pathlib import Path, PurePosixPath
 
 from msa7.adb import AdbError, DeviceLost, Phone, connect
@@ -81,8 +83,15 @@ def show_whatsapp(files: Sequence[MediaFile], skipped: int) -> None:
         print(f"  {plural(skipped, 'file')} skipped because of an unusable name")
 
 
+def open_review(url: str) -> None:
+    print("\nChoose what goes in the page opening in your browser.")
+    print(f"If it does not open, or you close it, use this address:\n  {url}")
+    print("Press Ctrl-C to cancel and keep everything.", flush=True)
+    webbrowser.open(url)
+
+
 def _try(step: Callable[[], None]) -> None:
-    """Run one part of the scan; only a lost phone stops the rest."""
+    """Run one step; only a lost phone stops the rest."""
     try:
         step()
     except DeviceLost:
@@ -111,11 +120,17 @@ def _clear_selected(phone: Phone, chosen: Sequence[AppCache]) -> None:
 
 
 def clean_caches(phone: Phone) -> None:
-    caches = scan_caches(phone)
-    show_caches(caches)
-    if not caches:
-        return
-    selective = supports_cache_only(phone)
+    caches: tuple[AppCache, ...] = ()
+    try:
+        caches = scan_caches(phone)
+        show_caches(caches)
+        if not caches:
+            return
+    except DeviceLost:
+        raise
+    except AdbError as error:
+        print(f"\n{error} All caches can still be cleared together.")
+    selective = bool(caches) and supports_cache_only(phone)
     extra = ", or numbers such as 1 3 to clear only those" if selective else ""
     answer = input(f"\nType yes to clear all app caches{extra}: ").strip().lower()
     if answer == "yes":
@@ -141,7 +156,8 @@ def clean_leftovers(phone: Phone) -> None:
         print()
         if kind != "thumbnail":
             for item in items:
-                print(f"  {size(item.bytes):>9}  {printable(PurePosixPath(item.path).name)}")
+                name_shown = printable(PurePosixPath(item.path).name)
+                print(f"  {size(item.bytes):>9}  {date.fromtimestamp(item.mtime)}  {name_shown}")
         total = size(sum(item.bytes for item in items))
         if confirmed(f"Delete {plural(len(items), name)}, {total}? They are not backed up."):
             delete_files(phone, [item.path for item in items])
@@ -160,6 +176,13 @@ def _review_all(phone: Phone, files: Sequence[MediaFile], work: Path) -> tuple[R
     return reviewed
 
 
+def _show_backup(total: int) -> Callable[[int, Path], None]:
+    def show(done: int, folder: Path) -> None:
+        print(f"  {done} of {total} done" if done else f"Backing up to {folder}", flush=True)
+
+    return show
+
+
 def _report(outcome: Outcome) -> None:
     print(f"Freed {size(outcome.bytes)}: {plural(len(outcome.deleted), 'file')} deleted.")
     print(f"Backups: {outcome.folder}")
@@ -176,20 +199,19 @@ def clean_whatsapp(phone: Phone) -> None:
         return
     with tempfile.TemporaryDirectory(prefix="msa7-") as work:
         reviewed = _review_all(phone, files, Path(work))
-        print("\nChoose what goes in the page that just opened in your browser.")
-        chosen = run_review(reviewed)
+        chosen = run_review(reviewed, open_review)
     total = size(sum(file.bytes for file in chosen))
     question = f"Back up to this Mac, then delete {plural(len(chosen), 'file')}, {total}?"
     if chosen and confirmed(question):
-        _report(backup_and_delete(phone, chosen, BACKUP_ROOT))
+        _report(backup_and_delete(phone, chosen, BACKUP_ROOT, _show_backup(len(chosen))))
     else:
         print("Nothing was deleted.")
 
 
 def deep_clean(phone: Phone) -> None:
-    clean_caches(phone)
-    clean_leftovers(phone)
-    clean_whatsapp(phone)
+    _try(lambda: clean_caches(phone))
+    _try(lambda: clean_leftovers(phone))
+    _try(lambda: clean_whatsapp(phone))
 
 
 def menu(phone: Phone) -> None:
@@ -216,7 +238,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     options = parser.parse_args(argv)
     try:
         commands[options.command](connect(options.serial))
-    except AdbError as error:
+    except (AdbError, OSError, ValueError) as error:
         print(printable(str(error)), file=sys.stderr)
         return 1
     except (KeyboardInterrupt, EOFError):

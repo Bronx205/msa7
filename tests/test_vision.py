@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 from samples import draw
+from test_classify import MESSAGES
 
 from msa7.classify import Verdict, classify
 from msa7.vision import analyze_image, make_thumbnail, video_has_people
@@ -59,3 +60,17 @@ def test_thumbnails_for_pictures_and_videos(tmp_path: Path) -> None:
         assert make_thumbnail(source, out)
         assert out.read_bytes()[:2] == b"\xff\xd8"
     assert not make_thumbnail(tmp_path / "missing.jpg", tmp_path / "x.jpg")
+
+
+@pytest.mark.parametrize("size", [30, 48])
+@pytest.mark.parametrize("text", MESSAGES)
+def test_rendered_messages_are_never_suggested(tmp_path: Path, text: str, size: int) -> None:
+    assert classify(analyze_image(draw(tmp_path / "m.jpg", text, size))) is Verdict.UNCLEAR
+
+
+def test_crash_inside_apple_vision_gives_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    def crash(_: Path) -> None:
+        raise ValueError("NSInvalidArgumentException")
+
+    monkeypatch.setattr("msa7.vision._inspect", crash)
+    assert analyze_image(FACE) is None

@@ -46,8 +46,8 @@ def test_finds_apks_and_thumbnails_but_not_documents() -> None:
         }
     )
     assert scan_leftovers(phone).items == (
-        Leftover("/sdcard/Download/a b.apk", 10, "apk"),
-        Leftover("/sdcard/DCIM/.thumbnails/1.jpg", 3, "thumbnail"),
+        Leftover("/sdcard/Download/a b.apk", 10, "apk", 1),
+        Leftover("/sdcard/DCIM/.thumbnails/1.jpg", 3, "thumbnail", 1),
     )
 
 
@@ -90,3 +90,11 @@ def test_unreadable_folder_is_skipped_and_reported() -> None:
 def test_lost_phone_is_not_treated_as_unreadable_folder() -> None:
     with pytest.raises(DeviceLost):
         scan_leftovers(Phone(folders={"/sdcard/Android/data": DeviceLost("gone")}))
+
+
+def test_recent_installers_are_not_listed() -> None:
+    now = 100 * 86400
+    old, fresh = now - 31 * 86400, now - 29 * 86400
+    listing = f"1|{old}|/sdcard/Download/o.apk\n1|{fresh}|/sdcard/Download/f.apk\n"
+    (only,) = scan_leftovers(Phone(found={"/sdcard/Download": listing}), now=now).items
+    assert (only.path, only.mtime) == ("/sdcard/Download/o.apk", old)

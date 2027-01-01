@@ -17,6 +17,7 @@ THUMBNAIL_ROOTS = tuple(
 )
 APP_FOLDERS = ("/sdcard/Android/data", "/sdcard/Android/media")
 TEMP_AGE_SECONDS = 7 * 86400
+APK_AGE_SECONDS = 30 * 86400
 
 
 @dataclass(frozen=True)
@@ -24,6 +25,7 @@ class Leftover:
     path: str
     bytes: int
     kind: Kind
+    mtime: int = 0
 
 
 @dataclass(frozen=True)
@@ -39,16 +41,17 @@ def _kind_of(file: RemoteFile, now: int) -> Kind | None:
         return None
     if "/.thumbnails/" in file.path:
         return "thumbnail"
-    if file.path.lower().endswith(".apk"):
-        return "apk"
-    return "temp" if now - file.mtime > TEMP_AGE_SECONDS else None
+    is_apk = file.path.lower().endswith(".apk")
+    if now - file.mtime <= (APK_AGE_SECONDS if is_apk else TEMP_AGE_SECONDS):
+        return None
+    return "apk" if is_apk else "temp"
 
 
 def _files(phone: Phone, now: int) -> Iterator[Leftover]:
     for file in find_files(phone, (DOWNLOADS, *THUMBNAIL_ROOTS)):
         kind = _kind_of(file, now)
         if kind is not None:
-            yield Leftover(file.path, file.bytes, kind)
+            yield Leftover(file.path, file.bytes, kind, file.mtime)
 
 
 def _installed(phone: Phone) -> frozenset[str]:

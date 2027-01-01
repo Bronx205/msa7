@@ -132,7 +132,7 @@ def test_leftovers_show_names_safely_then_delete(
     )
     run("leftovers", answers=("yes",), phone=phone)
     out = capsys.readouterr().out
-    assert "b.apk" in out and "not backed up" in out and "com.gone" in out
+    assert "b.apk" in out and "1970-01-01" in out and "not backed up" in out and "com.gone" in out
     assert phone.deleting() == [("rm", "-f", "--", "/sdcard/Download/b.apk")]
 
 
@@ -147,15 +147,17 @@ def test_whatsapp_needs_selection_and_yes(
     review = Reviewed(photo, Verdict.SUGGEST, False, None)
     sent: list[tuple[MediaFile, ...]] = []
 
-    def backup(phone: object, files: tuple[MediaFile, ...], root: Path) -> cli.Outcome:
+    def backup(
+        phone: object, files: tuple[MediaFile, ...], root: Path, progress: object
+    ) -> cli.Outcome:
         sent.append(files)
         return cli.Outcome(root, (PHOTO,), (), 1_500_000)
 
     monkeypatch.setattr(cli, "review_media", lambda *_: iter([review]))
     monkeypatch.setattr(cli, "backup_and_delete", backup)
-    monkeypatch.setattr(cli, "run_review", lambda _: ())
+    monkeypatch.setattr(cli, "run_review", lambda *_: ())
     run("whatsapp")
-    monkeypatch.setattr(cli, "run_review", lambda _: (photo,))
+    monkeypatch.setattr(cli, "run_review", lambda *_: (photo,))
     run("whatsapp", answers=("no",))
     assert sent == []
     run("whatsapp", answers=("yes",))
@@ -198,3 +200,47 @@ def test_deep_clean_asks_for_each_category(run: Run, monkeypatch: pytest.MonkeyP
         monkeypatch.setattr(cli, name, lambda _, name=name: order.append(name))
     run(answers=("1",))
     assert order == ["clean_caches", "clean_leftovers", "clean_whatsapp"]
+
+
+def test_caches_can_be_cleared_without_a_size_report(
+    run: Run, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail(_: object) -> None:
+        raise AdbError("no cache report")
+
+    monkeypatch.setattr(cli, "scan_caches", fail)
+    assert run("caches", answers=("yes",))[1].deleting() == [("pm", "trim-caches", "999G")]
+
+
+def test_deep_clean_goes_on_after_a_failed_step(run: Run, monkeypatch: pytest.MonkeyPatch) -> None:
+    order: list[str] = []
+
+    def fail(_: object) -> None:
+        raise AdbError("refused")
+
+    monkeypatch.setattr(cli, "clean_caches", fail)
+    monkeypatch.setattr(cli, "clean_leftovers", lambda _: order.append("leftovers"))
+    monkeypatch.setattr(cli, "clean_whatsapp", lambda _: order.append("whatsapp"))
+    run(answers=("1",))
+    assert order == ["leftovers", "whatsapp"]
+
+
+def test_review_address_is_printed_even_if_no_browser_opens(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("webbrowser.open", lambda _: False)
+    cli.open_review("http://127.0.0.1:1/?t=x")
+    out = capsys.readouterr().out
+    assert "http://127.0.0.1:1/?t=x" in out and "Ctrl-C" in out
+
+
+@pytest.mark.parametrize("error", [OSError("disk gone"), ValueError("Refusing to delete 'x'")])
+def test_unexpected_problems_print_one_line(
+    run: Run, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    def fail(_: object) -> None:
+        raise error
+
+    monkeypatch.setattr(cli, "scan_leftovers", fail)
+    assert run("leftovers")[0] == 1
+    assert capsys.readouterr().err == f"{error}\n"

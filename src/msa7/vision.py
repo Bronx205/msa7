@@ -36,8 +36,7 @@ def _run_tool(args: Sequence[str]) -> str | None:
     return done.stdout if done.returncode == 0 else None
 
 
-def analyze_image(path: Path) -> ImageFacts | None:
-    """Everything the classifier needs, or None if any part of it failed."""
+def _inspect(path: Path) -> ImageFacts | None:
     with objc.autorelease_pool():
         faces = Vision.VNDetectFaceRectanglesRequest.alloc().init()
         humans = Vision.VNDetectHumanRectanglesRequest.alloc().init()
@@ -63,6 +62,14 @@ def analyze_image(path: Path) -> ImageFacts | None:
                 if label.confidence() >= LABEL_CONFIDENCE
             ),
         )
+
+
+def analyze_image(path: Path) -> ImageFacts | None:
+    """Everything the classifier needs, or None if any part of it failed."""
+    try:
+        return _inspect(path)
+    except Exception:  # Apple's frameworks raise many types; any failure means "unclear"
+        return None
 
 
 def _duration(path: Path) -> float | None:

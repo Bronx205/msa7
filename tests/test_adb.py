@@ -68,3 +68,18 @@ def test_lost_phone_always_raises(stderr: str) -> None:
     adb = Adb("S", run=lambda _: Completed(1, "", stderr))
     with pytest.raises(DeviceLost):
         adb.shell("find", check=False)
+
+
+@pytest.mark.parametrize("state", [Completed(1, "", "error"), Completed(0, "offline\n", "")])
+def test_silent_failure_checks_whether_the_phone_is_gone(state: Completed) -> None:
+    adb = Adb("S", run=lambda args: state if "get-state" in args else Completed(255, "", ""))
+    with pytest.raises(DeviceLost):
+        adb.shell("rm", "x", check=False)
+
+
+def test_silent_failure_with_phone_present_names_the_command() -> None:
+    present = Completed(0, "device\n", "")
+    adb = Adb("S", run=lambda args: present if "get-state" in args else Completed(1, "", ""))
+    with pytest.raises(AdbError, match="rm") as caught:
+        adb.shell("rm", "x")
+    assert not isinstance(caught.value, DeviceLost)
