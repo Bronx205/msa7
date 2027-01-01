@@ -244,3 +244,12 @@ def test_unexpected_problems_print_one_line(
     monkeypatch.setattr(cli, "scan_leftovers", fail)
     assert run("leftovers")[0] == 1
     assert capsys.readouterr().err == f"{error}\n"
+
+
+def test_clearing_says_it_is_working_before_it_starts(
+    run: Run, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    shown: list[str] = []
+    monkeypatch.setattr(cli, "trim_all", lambda _: shown.append(capsys.readouterr().out))
+    run("caches", answers=("yes",))
+    assert "Clearing app caches" in shown[0] and "several minutes" in shown[0]

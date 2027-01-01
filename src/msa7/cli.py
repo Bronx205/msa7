@@ -13,6 +13,7 @@ from msa7.backup import Outcome, backup_and_delete
 from msa7.caches import AppCache, clear_one, free_bytes, scan_caches, supports_cache_only, trim_all
 from msa7.guard import delete_files
 from msa7.leftovers import Kind, LeftoverScan, scan_leftovers
+from msa7.progress import working
 from msa7.review import run_review
 from msa7.whatsapp import MediaFile, Reviewed, list_media, review_media
 
@@ -90,6 +91,21 @@ def open_review(url: str) -> None:
     webbrowser.open(url)
 
 
+def _find_caches(phone: Phone) -> tuple[AppCache, ...]:
+    with working("Reading app caches"):
+        return scan_caches(phone)
+
+
+def _find_leftovers(phone: Phone) -> LeftoverScan:
+    with working("Looking for leftovers"):
+        return scan_leftovers(phone)
+
+
+def _find_media(phone: Phone) -> tuple[tuple[MediaFile, ...], int]:
+    with working("Listing WhatsApp files"):
+        return list_media(phone)
+
+
 def _try(step: Callable[[], None]) -> None:
     """Run one step; only a lost phone stops the rest."""
     try:
@@ -101,9 +117,9 @@ def _try(step: Callable[[], None]) -> None:
 
 
 def scan(phone: Phone) -> None:
-    _try(lambda: show_caches(scan_caches(phone)))
-    _try(lambda: show_leftovers(scan_leftovers(phone)))
-    _try(lambda: show_whatsapp(*list_media(phone)))
+    _try(lambda: show_caches(_find_caches(phone)))
+    _try(lambda: show_leftovers(_find_leftovers(phone)))
+    _try(lambda: show_whatsapp(*_find_media(phone)))
 
 
 def _pick_caches(answer: str, caches: Sequence[AppCache]) -> tuple[AppCache, ...]:
@@ -115,14 +131,15 @@ def _pick_caches(answer: str, caches: Sequence[AppCache]) -> tuple[AppCache, ...
 def _clear_selected(phone: Phone, chosen: Sequence[AppCache]) -> None:
     before = free_bytes(phone)
     for cache in chosen:
-        clear_one(phone, cache.package)
+        with working(f"Clearing {printable(cache.package)}"):
+            clear_one(phone, cache.package)
     report_freed(before, free_bytes(phone))
 
 
 def clean_caches(phone: Phone) -> None:
     caches: tuple[AppCache, ...] = ()
     try:
-        caches = scan_caches(phone)
+        caches = _find_caches(phone)
         show_caches(caches)
         if not caches:
             return
@@ -135,7 +152,12 @@ def clean_caches(phone: Phone) -> None:
     answer = input(f"\nType yes to clear all app caches{extra}: ").strip().lower()
     if answer == "yes":
         before = free_bytes(phone)
-        trim_all(phone)
+        print("Android clears these itself. It can take several minutes.")
+        with working(
+            "Clearing app caches",
+            lambda: f"{size(max(free_bytes(phone) - before, 0))} freed so far",
+        ):
+            trim_all(phone)
         report_freed(before, free_bytes(phone))
         return
     chosen = _pick_caches(answer, caches[:SHOWN_ROWS]) if selective else ()
@@ -147,7 +169,7 @@ def clean_caches(phone: Phone) -> None:
 
 
 def clean_leftovers(phone: Phone) -> None:
-    found = scan_leftovers(phone)
+    found = _find_leftovers(phone)
     show_leftovers(found)
     for kind, name in KIND_NAMES.items():
         items = [item for item in found.items if item.kind == kind]
@@ -193,7 +215,7 @@ def _report(outcome: Outcome) -> None:
 
 
 def clean_whatsapp(phone: Phone) -> None:
-    files, skipped = list_media(phone)
+    files, skipped = _find_media(phone)
     show_whatsapp(files, skipped)
     if not files:
         return
